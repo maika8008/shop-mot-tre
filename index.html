@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SHOP MOT TRE - POS & Kho</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3081/3081559.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; font-family: system-ui, -apple-system, sans-serif; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+    @media print { .no-print { display: none !important; } }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+
+  <!-- MÀN HÌNH ĐĂNG NHẬP GOOGLE -->
+  <div id="auth-screen" class="max-w-md mx-auto min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center shadow-xl">
+    <div class="w-16 h-16 bg-blue-600 text-white rounded-2xl flex items-center justify-center mb-4 shadow-lg">
+      <i data-lucide="store" class="w-9 h-9"></i>
+    </div>
+    <h1 class="text-2xl font-extrabold text-slate-900">SHOP MOT TRE</h1>
+    <p class="text-sm text-slate-500 mt-1 mb-8">Quản lý Bán hàng & Nhập Xuất Tồn</p>
+
+    <div id="google-signin-btn" class="flex justify-center min-h-[44px]"></div>
+    <p id="auth-status" class="text-xs text-slate-500 mt-4"></p>
+    <p id="auth-error" class="text-xs text-red-600 mt-3 bg-red-50 p-3 rounded-xl hidden"></p>
+  </div>
+
+  <!-- GIAO DIỆN CHÍNH APP -->
+  <div id="app-shell" class="hidden max-w-md mx-auto min-h-screen bg-slate-50 shadow-xl relative pb-24">
+    
+    <!-- Header -->
+    <header class="bg-blue-600 text-white px-4 py-3 sticky top-0 z-20 flex items-center justify-between shadow">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-base leading-tight" id="header-title">Bán hàng (POS)</h1>
+          <span id="user-badge" class="text-[10px] bg-blue-800/70 px-2 py-0.5 rounded-full font-medium"></span>
+        </div>
+        <p class="text-[11px] text-blue-100 mt-0.5" id="sync-status">Sẵn sàng</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openScanner('pos')" class="p-2 bg-white/15 hover:bg-white/25 rounded-full active:scale-95" title="Quét mã vạch/QR">
+          <i data-lucide="scan-line" class="w-5 h-5"></i>
+        </button>
+        <button onclick="loadData()" class="p-2 bg-white/15 hover:bg-white/25 rounded-full active:scale-95" title="Đồng bộ">
+          <i data-lucide="refresh-cw" class="w-5 h-5" id="sync-icon"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: BÁN HÀNG (POS) -->
+    <main id="tab-pos" class="p-3 space-y-3">
+      <div class="flex gap-2">
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-3"></i>
+          <input type="text" id="pos-search" oninput="renderPOS()" placeholder="Tìm tên, màu, mã, kệ..." 
+                 class="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+        <select id="pos-filter-cat" onchange="renderPOS()" class="bg-white border border-slate-200 rounded-xl px-2 text-xs max-w-[110px]">
+          <option value="">Tất cả</option>
+        </select>
+      </div>
+      <div id="pos-grid" class="grid grid-cols-2 gap-3"></div>
+    </main>
+
+    <!-- TAB 2: KHO HÀNG & NHẬP XUẤT TỒN -->
+    <main id="tab-inventory" class="p-3 space-y-3 hidden">
+      <div class="flex bg-slate-200 p-1 rounded-xl text-xs font-semibold">
+        <button onclick="switchInvSub('list')" id="sub-btn-list" class="flex-1 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm">Danh sách kho</button>
+        <button onclick="switchInvSub('history')" id="sub-btn-history" class="flex-1 py-1.5 rounded-lg text-slate-600">Nhật ký Nhập-Xuất</button>
+      </div>
+
+      <!-- Sub-tab Danh sách kho -->
+      <div id="inv-sub-list" class="space-y-3">
+        <div class="flex gap-2">
+          <div class="relative flex-1">
+            <input type="text" id="inv-search" oninput="renderInventory()" placeholder="Tìm tên, size, kệ, mã..." 
+                   class="w-full pl-3 pr-9 py-2 bg-white border border-slate-200 rounded-xl text-sm">
+            <button onclick="openScanner('inv_search')" class="absolute right-2.5 top-2 text-slate-500">
+              <i data-lucide="scan-line" class="w-5 h-5"></i>
+            </button>
+          </div>
+          <button id="btn-add-product" onclick="openAddProductModal()" class="bg-blue-600 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 shadow active:scale-95">
+            <i data-lucide="plus" class="w-4 h-4"></i> Thêm mẫu
+          </button>
+        </div>
+
+        <div class="flex gap-1.5 text-xs overflow-x-auto pb-1">
+          <button onclick="setInvFilter('all')" id="inv-f-all" class="px-3 py-1 rounded-full bg-blue-600 text-white font-medium">Tất cả</button>
+          <button onclick="setInvFilter('low')" id="inv-f-low" class="px-3 py-1 rounded-full bg-white border text-slate-600 font-medium">Sắp hết (≤2)</button>
+          <button onclick="setInvFilter('out')" id="inv-f-out" class="px-3 py-1 rounded-full bg-white border text-slate-600 font-medium">Hết hàng (0)</button>
+        </div>
+
+        <div id="inventory-list" class="space-y-2"></div>
+      </div>
+
+      <!-- Sub-tab Nhật ký Nhập - Xuất - Tồn -->
+      <div id="inv-sub-history" class="space-y-3 hidden">
+        <div class="flex gap-1.5 text-xs">
+          <button onclick="setKhoPeriod('today')" class="kho-period-btn flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-medium" data-p="today">Hôm nay</button>
+          <button onclick="setKhoPeriod('week')" class="kho-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="week">Tuần này</button>
+          <button onclick="setKhoPeriod('month')" class="kho-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="month">Tháng này</button>
+          <button onclick="setKhoPeriod('all')" class="kho-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="all">Tất cả</button>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-white p-2.5 rounded-xl border">
+            <p class="text-[11px] text-slate-500">Tổng Nhập</p>
+            <p class="font-bold text-green-600 text-base" id="stat-kho-in">+0</p>
+          </div>
+          <div class="bg-white p-2.5 rounded-xl border">
+            <p class="text-[11px] text-slate-500">Tổng Xuất</p>
+            <p class="font-bold text-orange-600 text-base" id="stat-kho-out">-0</p>
+          </div>
+          <div class="bg-white p-2.5 rounded-xl border">
+            <p class="text-[11px] text-slate-500">Tổng Tồn HT</p>
+            <p class="font-bold text-blue-600 text-base" id="stat-kho-total">0</p>
+          </div>
+        </div>
+        <div id="kho-history-list" class="space-y-2"></div>
+      </div>
+    </main>
+
+    <!-- TAB 3: ĐƠN HÀNG & DOANH THU -->
+    <main id="tab-orders" class="p-3 space-y-3 hidden">
+      <div class="flex gap-1.5 text-xs">
+        <button onclick="setOrderPeriod('today')" class="ord-period-btn flex-1 py-1.5 rounded-lg bg-blue-600 text-white font-medium" data-p="today">Hôm nay</button>
+        <button onclick="setOrderPeriod('week')" class="ord-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="week">Tuần này</button>
+        <button onclick="setOrderPeriod('month')" class="ord-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="month">Tháng này</button>
+        <button onclick="setOrderPeriod('all')" class="ord-period-btn flex-1 py-1.5 rounded-lg bg-white border text-slate-600 font-medium" data-p="all">Tất cả</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-white p-3 rounded-xl border shadow-sm">
+          <p class="text-[11px] text-slate-500">Doanh thu (<span id="stat-ord-count">0</span> đơn)</p>
+          <p class="text-lg font-bold text-blue-600" id="stat-ord-rev">0đ</p>
+          <p class="text-[10px] text-slate-400 mt-0.5" id="stat-ord-split">TM: 0đ • CK: 0đ</p>
+        </div>
+        <div class="bg-white p-3 rounded-xl border shadow-sm" id="profit-card">
+          <p class="text-[11px] text-slate-500">Tiền lãi ước tính</p>
+          <p class="text-lg font-bold text-green-600" id="stat-ord-profit">0đ</p>
+          <p class="text-[10px] text-slate-400 mt-0.5">Chỉ Chủ shop xem được</p>
+        </div>
+      </div>
+	  <button onclick="openExportS1aModal()" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition">
+        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Xuất Sổ Doanh Thu S1a-HKD (Excel)
+      </button>
+      <div id="orders-list" class="space-y-2.5"></div>
+      <button id="btn-load-more-orders" onclick="loadMoreOrders()" class="hidden w-full py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-600">
+        Tải thêm đơn cũ hơn...
+      </button>
+    </main>
+
+    <!-- TAB 4: CÀI ĐẶT -->
+    <main id="tab-settings" class="p-4 space-y-4 hidden">
+      <div class="bg-white p-4 rounded-xl border space-y-2">
+        <h2 class="font-bold text-sm">Thông tin tài khoản</h2>
+        <p class="text-xs text-slate-600">Đang đăng nhập: <b id="set-user-email"></b></p>
+        <p class="text-xs text-slate-600">Vai trò: <b id="set-user-role"></b></p>
+        <button onclick="logout()" class="mt-2 w-full py-2 bg-red-50 text-red-600 rounded-lg text-xs font-bold">Đăng xuất</button>
+      </div>
+
+	  <div class="bg-white p-4 rounded-xl border space-y-2.5">
+        <h2 class="font-bold text-sm text-slate-800">Thông tin Hộ KD (in trên Sổ S1a-HKD)</h2>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-500">Hộ, cá nhân kinh doanh</label>
+          <input type="text" id="biz-name" placeholder="VD: HỘ KINH DOANH SHOP MOT TRE" class="w-full p-2 border rounded-lg text-xs mt-0.5">
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-500">Địa chỉ (ghi ở góc trên)</label>
+          <input type="text" id="biz-address" placeholder="VD: 123 Đường ABC, Quận..." class="w-full p-2 border rounded-lg text-xs mt-0.5">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] font-semibold text-slate-500">Mã số thuế</label>
+            <input type="text" id
+			="biz-mst" placeholder="0123456789" class="w-full p-2 border rounded-lg text-xs mt-0.5">
+          </div>
+          <div>
+            <label class="text-[11px] font-semibold text-slate-500">Địa điểm kinh doanh</label>
+            <input type="text" id="biz-location" placeholder="SHOP MOT TRE" class="w-full p-2 border rounded-lg text-xs mt-0.5">
+          </div>
+        </div>
+        <button onclick="saveBizInfo()" class="w-full py-2 bg-blue-600 text-white rounded-lg text-xs font-bold">Lưu thông tin Hộ KD</button>
+      </div>
+			
+      <div class="bg-white p-4 rounded-xl border space-y-2 text-xs text-slate-600">
+        <h2 class="font-bold text-sm text-slate-800">Thông tin Shop & VietQR</h2>
+        <p>• Tên hiển thị: <b>SHOP MOT TRE</b></p>
+        <p>• Ngân hàng: <b>Vietcombank (VCB)</b></p>
+        <p>• Số tài khoản: <b>1064106879</b></p>
+      </div>
+
+      <div class="bg-blue-50 p-4 rounded-xl text-xs text-blue-900 space-y-1">
+        <p class="font-bold">Hướng dẫn cài thành App trên điện thoại:</p>
+        <p>• <b>iPhone (Safari):</b> Bấm nút Chia sẻ (ô vuông mũi tên lên) > Chọn <b>"Thêm vào MH chính"</b>.</p>
+        <p>• <b>Android (Chrome):</b> Bấm menu 3 chấm > Chọn <b>"Cài đặt ứng dụng"</b>.</p>
+      </div>
+    </main>
+
+    <!-- Thanh Giỏ hàng nổi -->
+    <div id="floating-cart" onclick="openCartModal()" 
+         class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 w-[92%] max-w-[410px] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-between cursor-pointer z-30">
+      <div class="flex items-center gap-3">
+        <div class="bg-blue-500 px-2.5 py-1 rounded-lg font-bold text-sm" id="cart-count">0</div>
+        <div>
+          <p class="text-[11px] text-slate-300">Tạm tính</p>
+          <p class="font-bold text-base" id="cart-total">0đ</p>
+        </div>
+      </div>
+      <span class="bg-blue-600 px-3 py-1.5 rounded-xl text-xs font-bold">Thanh toán →</span>
+    </div>
+
+    <!-- Bottom Nav -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 flex justify-around py-2 z-20 safe-bottom">
+      <button onclick="switchTab('pos')" class="nav-btn flex flex-col items-center text-blue-600" data-tab="pos">
+        <i data-lucide="shopping-bag" class="w-5 h-5"></i><span class="text-[11px] mt-1 font-medium">Bán hàng</span>
+      </button>
+      <button onclick="switchTab('inventory')" class="nav-btn flex flex-col items-center text-slate-400" data-tab="inventory">
+        <i data-lucide="package" class="w-5 h-5"></i><span class="text-[11px] mt-1 font-medium">Kho hàng</span>
+      </button>
+      <button onclick="switchTab('orders')" class="nav-btn flex flex-col items-center text-slate-400" data-tab="orders">
+        <i data-lucide="receipt" class="w-5 h-5"></i><span class="text-[11px] mt-1 font-medium">Đơn hàng</span>
+      </button>
+      <button onclick="switchTab('settings')" class="nav-btn flex flex-col items-center text-slate-400" data-tab="settings">
+        <i data-lucide="settings" class="w-5 h-5"></i><span class="text-[11px] mt-1 font-medium">Cài đặt</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: CHỌN SIZE KHI BẤM VÀO MẪU GIÀY/ÁO -->
+  <div id="size-picker-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[85vh] flex flex-col">
+      <div class="flex justify-between items-start pb-3 border-b">
+        <div>
+          <h3 class="font-bold text-base" id="sp-modal-name"></h3>
+          <p class="text-xs text-slate-500" id="sp-modal-meta"></p>
+        </div>
+        <button onclick="closeModal('size-picker-modal')" class="p-1 text-slate-400"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      <div id="sp-modal-sizes" class="py-3 space-y-2 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: THANH TOÁN GIỎ HÀNG & VIETQR -->
+  <div id="cart-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[92vh] flex flex-col">
+      <div class="flex justify-between items-center pb-2 border-b">
+        <h3 class="font-bold text-base">Thanh toán đơn hàng</h3>
+        <button onclick="closeModal('cart-modal')" class="p-1 text-slate-400"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      
+      <div id="cart-items-list" class="py-2 overflow-y-auto space-y-2 max-h-[30vh]"></div>
+
+      <div class="border-t pt-3 space-y-2.5 overflow-y-auto">
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" id="cust-name" placeholder="Tên khách (Khách lẻ)" class="p-2 border rounded-lg text-xs">
+          <input type="tel" id="cust-phone" placeholder="Số điện thoại" class="p-2 border rounded-lg text-xs">
+        </div>
+
+        <!-- Giảm giá -->
+        <div class="flex items-center gap-2 bg-slate-50 p-2 rounded-xl">
+          <span class="text-xs font-medium text-slate-600">Giảm giá:</span>
+          <input type="number" id="cart-discount-val" oninput="recalcCartTotals()" min="0" value="0" class="flex-1 p-1.5 border bg-white rounded-lg text-xs font-bold text-right">
+          <select id="cart-discount-type" onchange="recalcCartTotals()" class="p-1.5 border bg-white rounded-lg text-xs font-bold">
+            <option value="vnd">VNĐ</option>
+            <option value="pct">%</option>
+          </select>
+        </div>
+
+        <!-- Phương thức thanh toán -->
+        <div class="grid grid-cols-2 gap-2 text-xs font-bold">
+          <button type="button" onclick="setPaymentMethod('Tiền mặt')" id="pm-cash" class="py-2 rounded-xl border-2 border-blue-600 bg-blue-50 text-blue-700">💵 Tiền mặt</button>
+          <button type="button" onclick="setPaymentMethod('Chuyển khoản')" id="pm-bank" class="py-2 rounded-xl border border-slate-200 bg-white text-slate-600">🏦 Chuyển khoản QR</button>
+        </div>
+
+        <!-- VietQR động -->
+        <div id="cart-vietqr-box" class="hidden bg-blue-50 border border-blue-200 rounded-xl p-2 text-center">
+          <p class="text-[11px] font-bold text-blue-800 mb-1">Khách quét mã Vietcombank bên dưới:</p>
+          <img id="cart-vietqr-img" src="" class="w-44 h-44 mx-auto rounded-lg bg-white p-1" alt="VietQR" />
+        </div>
+
+        <div class="space-y-1 text-sm border-t pt-2">
+          <div class="flex justify-between text-xs text-slate-500"><span>Tạm tính:</span><span id="modal-cart-sub">0đ</span></div>
+          <div class="flex justify-between text-xs text-red-500"><span>Giảm giá:</span><span id="modal-cart-disc">-0đ</span></div>
+          <div class="flex justify-between font-extrabold text-base"><span>Thực thu:</span><span class="text-blue-600" id="modal-cart-final">0đ</span></div>
+          <div id="modal-cart-profit-row" class="hidden flex justify-between text-xs font-semibold text-green-600">
+            <span>Lãi dự kiến:</span><span id="modal-cart-profit">0đ</span>
+          </div>
+          <p id="modal-loss-warn" class="hidden text-[11px] text-red-600 font-bold bg-red-50 p-1.5 rounded-lg">⚠️ Cảnh báo: Thực thu đang thấp hơn Giá nhập!</p>
+        </div>
+
+        <button onclick="submitOrder()" id="btn-submit-order" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-sm active:scale-95 transition">
+          Hoàn tất & Trừ kho
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: THÊM MẪU NHIỀU SIZE / SỬA / NHÂN BẢN -->
+  <div id="product-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[92vh] flex flex-col">
+      <div class="flex justify-between items-center pb-2 border-b">
+        <h3 class="font-bold text-base" id="prod-modal-title">Thêm mẫu sản phẩm</h3>
+        <button onclick="closeModal('product-modal')" class="p-1 text-slate-400"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      <form id="product-form" onsubmit="saveProductForm(event)" class="space-y-3 pt-3 overflow-y-auto flex-1">
+        <input type="hidden" id="pm-mode" value="batch">
+        <input type="hidden" id="pm-edit-id" value="">
+
+        <!-- Ảnh mẫu -->
+        <div class="flex items-center gap-3 bg-slate-50 p-2.5 rounded-xl border">
+          <div id="pm-img-preview" class="w-16 h-16 bg-blue-100 rounded-xl flex items-center justify-center text-blue-400 overflow-hidden shrink-0">
+            <i data-lucide="image" class="w-7 h-7"></i>
+          </div>
+          <div class="flex-1">
+            <label class="inline-block bg-white border border-blue-500 text-blue-600 text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer">
+              📷 Chụp / Chọn ảnh
+              <input type="file" id="pm-img-file" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+            </label>
+            <p class="text-[10px] text-slate-400 mt-1" id="pm-img-status">Chưa có ảnh (tự dùng icon)</p>
+            <input type="hidden" id="pm-img-url" value="">
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Tên sản phẩm *</label>
+          <input type="text" id="pm-name" required placeholder="VD: Giày Nike AF1 / Áo Polo" class="w-full p-2 border rounded-lg text-sm mt-1">
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Danh mục</label>
+            <input type="text" id="pm-cat" placeholder="Giày / Áo" class="w-full p-2 border rounded-lg text-sm mt-1">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Màu sắc</label>
+            <input type="text" id="pm-color" placeholder="Trắng" class="w-full p-2 border rounded-lg text-sm mt-1">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Kho / Kệ</label>
+            <input type="text" id="pm-loc" list="shelf-datalist" placeholder="Kệ A1" class="w-full p-2 border rounded-lg text-sm mt-1">
+            <datalist id="shelf-datalist"></datalist>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Giá nhập (VNĐ) *</label>
+            <input type="number" id="pm-cost" required min="0" placeholder="200000" class="w-full p-2 border rounded-lg text-sm mt-1">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Giá bán (VNĐ) *</label>
+            <input type="number" id="pm-price" required min="0" placeholder="350000" class="w-full p-2 border rounded-lg text-sm mt-1">
+          </div>
+        </div>
+
+        <!-- Khu vực nhập 1 size (khi Sửa) -->
+        <div id="pm-single-area" class="hidden space-y-2 border-t pt-2">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-xs font-semibold text-slate-600">Size *</label>
+              <input type="text" id="pm-single-size" class="w-full p-2 border rounded-lg text-sm mt-1">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-slate-600">Tồn kho *</label>
+              <input type="number" id="pm-single-stock" min="0" class="w-full p-2 border rounded-lg text-sm mt-1">
+            </div>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Mã vạch / QR</label>
+            <div class="flex gap-2 mt-1">
+              <input type="text" id="pm-single-barcode" class="flex-1 p-2 border rounded-lg text-sm">
+              <button type="button" onclick="openScanner('form_single')" class="px-3 bg-slate-100 rounded-lg border"><i data-lucide="scan-line" class="w-4 h-4"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Khu vực chọn NHIỀU SIZE (khi Thêm mới / Nhân bản) -->
+        <div id="pm-batch-area" class="space-y-2 border-t pt-2">
+          <div class="flex justify-between items-center">
+            <label class="text-xs font-bold text-slate-700">Chọn nhanh dãy Size:</label>
+            <div class="flex gap-1 text-[11px]">
+              <button type="button" onclick="switchSizePreset('shoe')" id="preset-shoe" class="px-2 py-0.5 rounded bg-blue-600 text-white font-semibold">Size Số</button>
+              <button type="button" onclick="switchSizePreset('cloth')" id="preset-cloth" class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold">Size Chữ</button>
+            </div>
+          </div>
+          <div id="size-preset-chips" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex gap-2">
+            <input type="text" id="custom-size-input" placeholder="Size khác (VD: 45, 2XL...)" class="flex-1 px-2.5 py-1.5 border rounded-lg text-xs">
+            <button type="button" onclick="addCustomSizeRow()" class="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-semibold">+ Thêm</button>
+          </div>
+          <div id="batch-size-rows" class="space-y-2 max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <button type="submit" id="btn-save-prod" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-sm sticky bottom-0">
+          Lưu vào kho
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NHẬP THÊM HÀNG NHANH -->
+  <div id="restock-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-4 space-y-3">
+      <div class="flex justify-between items-center border-b pb-2">
+        <h3 class="font-bold text-base">Nhập thêm hàng</h3>
+        <button onclick="closeModal('restock-modal')" class="text-slate-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs font-bold text-blue-700" id="rs-name"></p>
+      <input type="hidden" id="rs-id">
+      <div>
+        <label class="text-xs font-medium text-slate-600">Số lượng nhập thêm *</label>
+        <input type="number" id="rs-qty" min="1" value="1" class="w-full p-2 border rounded-lg text-sm mt-1 font-bold">
+      </div>
+      <div id="rs-cost-box">
+        <label class="text-xs font-medium text-slate-600">Giá nhập lô mới (để trống nếu giữ nguyên)</label>
+        <input type="number" id="rs-cost" min="0" placeholder="Tự tính giá vốn bình quân" class="w-full p-2 border rounded-lg text-sm mt-1">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600">Ghi chú</label>
+        <input type="text" id="rs-note" placeholder="VD: Nhập xưởng ngày..." class="w-full p-2 border rounded-lg text-sm mt-1">
+      </div>
+      <button onclick="submitRestock()" id="btn-submit-restock" class="w-full bg-green-600 text-white py-2.5 rounded-xl font-bold text-sm">Xác nhận nhập kho</button>
+    </div>
+  </div>
+
+  <!-- MODAL: MÃ QR SẢN PHẨM (IN/DÁN HỘP) -->
+  <div id="qr-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-xs rounded-2xl p-5 text-center space-y-3">
+      <h3 class="font-bold text-sm" id="qr-title"></h3>
+      <p class="text-xs text-slate-500" id="qr-sub"></p>
+      <div id="qr-canvas-box" class="flex justify-center py-2"></div>
+      <p class="text-xs font-mono bg-slate-100 py-1 rounded" id="qr-code-text"></p>
+      <p class="text-[11px] text-slate-400">Chụp màn hình để in dán lên hộp giày/kệ</p>
+      <button onclick="closeModal('qr-modal')" class="w-full py-2 bg-slate-800 text-white rounded-xl text-xs font-bold">Đóng</button>
+    </div>
+  </div>
+
+  <!-- MODAL: XEM BILL ĐIỆN TỬ (CHỤP GỬI ZALO) -->
+  <div id="bill-modal" class="fixed inset-0 bg-black/60 z-40 hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="text-center border-b border-dashed pb-3">
+        <h2 class="font-extrabold text-lg tracking-wide">SHOP MOT TRE</h2>
+        <p class="text-[11px] text-slate-500">HÓA ĐƠN BÁN LẺ</p>
+      </div>
+      <div id="bill-content" class="text-xs space-y-2"></div>
+      <div class="text-center border-t border-dashed pt-3 text-[11px] text-slate-500">
+        Cảm ơn quý khách đã ủng hộ SHOP MOT TRE!<br>Hỗ trợ đổi size trong vòng 3 ngày (còn nguyên tem).
+      </div>
+      <button onclick="closeModal('bill-modal')" class="w-full py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold no-print">Đóng hóa đơn</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ĐỔI SIZE / HOÀN ĐƠN -->
+  <div id="exchange-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[90vh] flex flex-col">
+      <div class="flex justify-between items-center pb-2 border-b">
+        <h3 class="font-bold text-base">Đổi size / Hoàn đơn: <span id="ex-ma-don" class="text-blue-600"></span></h3>
+        <button onclick="closeModal('exchange-modal')" class="text-slate-400"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      <div class="py-3 space-y-3 overflow-y-auto flex-1 text-xs">
+        <div>
+          <p class="font-bold text-slate-700 mb-1">1. Chọn món khách trả lại:</p>
+          <div id="ex-return-list" class="space-y-1.5"></div>
+        </div>
+        <div class="border-t pt-2">
+          <p class="font-bold text-slate-700 mb-1">2. Chọn món khách lấy mới (bỏ qua nếu chỉ trả hàng):</p>
+          <input type="text" id="ex-search-new" oninput="renderExSearch()" placeholder="Tìm tên giày/áo, size để đổi..." class="w-full p-2 border rounded-lg text-xs mb-2">
+          <div id="ex-search-results" class="space-y-1 max-h-28 overflow-y-auto"></div>
+          <div id="ex-new-selected" class="space-y-1.5 mt-2"></div>
+        </div>
+        <div class="bg-slate-50 p-3 rounded-xl space-y-1.5 border">
+          <div class="flex justify-between"><span>Giá trị trả lại:</span><b id="ex-ret-val">0đ</b></div>
+          <div class="flex justify-between"><span>Giá trị lấy mới:</span><b id="ex-new-val">0đ</b></div>
+          <div class="flex items-center justify-between">
+            <span>Giảm giá thêm (VNĐ):</span>
+            <input type="number" id="ex-disc" value="0" min="0" oninput="recalcExchange()" class="w-24 p-1 border rounded text-right bg-white">
+          </div>
+          <div class="flex justify-between text-sm font-extrabold border-t pt-1.5" id="ex-diff-row">
+            <span id="ex-diff-label">Chênh lệch:</span><span id="ex-diff-val">0đ</span>
+          </div>
+          <select id="ex-pm" class="w-full p-2 border rounded-lg bg-white font-semibold mt-1">
+            <option value="Tiền mặt">Thanh toán / Hoàn bằng Tiền mặt</option>
+            <option value="Chuyển khoản">Thanh toán / Hoàn bằng Chuyển khoản</option>
+          </select>
+        </div>
+      </div>
+      <button onclick="submitExchange()" id="btn-submit-ex" class="w-full bg-orange-600 text-white py-3 rounded-xl font-bold text-sm mt-2">Xác nhận Đổi / Hoàn đơn</button>
+    </div>
+  </div>
+
+  <!-- MODAL: QUÉT CAMERA MÃ VẠCH / QR -->
+  <div id="scanner-modal" class="fixed inset-0 bg-black/90 z-50 hidden flex flex-col items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white rounded-2xl overflow-hidden">
+      <div class="p-3 bg-slate-900 text-white flex justify-between items-center">
+        <span class="font-bold text-sm">Đưa Mã QR / Mã vạch vào khung</span>
+        <button onclick="closeScanner()" class="text-slate-300"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      <div id="qr-reader" class="w-full bg-black"></div>
+      <div class="p-3 text-center text-xs text-slate-500">Giữ máy ổn định và đủ ánh sáng</div>
+    </div>
+  </div>
+
+  <!-- MODAL: XUẤT EXCEL MẪU S1a-HKD (TT 152/2025/TT-BTC) -->
+  <div id="export-s1a-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 space-y-3">
+      <div class="flex justify-between items-center border-b pb-2">
+        <div>
+          <h3 class="font-bold text-base">Xuất Sổ Doanh Thu S1a-HKD</h3>
+          <p class="text-[11px] text-slate-500">Chuẩn Thông tư 152/2025/TT-BTC (Tiền mặt & CK)</p>
+        </div>
+        <button onclick="closeModal('export-s1a-modal')" class="text-slate-400"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">1. Kiểu ghi diễn giải trong sổ:</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer bg-slate-50">
+              <input type="radio" name="s1a-mode" value="daily" checked class="accent-blue-600">
+              <div>
+                <p class="font-bold">Gom theo ngày</p>
+                <p class="text-[10px] text-slate-500">Mỗi ngày 1 dòng gọn</p>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer bg-slate-50">
+              <input type="radio" name="s1a-mode" value="order" class="accent-blue-600">
+              <div>
+                <p class="font-bold">Theo đơn hàng</p>
+                <p class="text-[10px] text-slate-500">Chi tiết từng đơn</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="font-bold text-slate-700 block mb-1">2. Kỳ kê khai xuất sổ:</label>
+          <select id="s1a-period-type" onchange="toggleExportMonthInput()" class="w-full p-2.5 border rounded-xl bg-white font-medium">
+            <option value="current">Theo bộ lọc đang xem ở tab Đơn hàng</option>
+            <option value="month">Chọn một Tháng cụ thể...</option>
+          </select>
+          <input type="month" id="s1a-month-picker" class="hidden w-full p-2 border rounded-xl mt-2 font-medium">
+        </div>
+
+        <div class="bg-amber-50 p-2.5 rounded-xl text-[11px] text-amber-800 border border-amber-200">
+          💡 Tên Hộ KD, Địa chỉ, MST lấy từ mục <b>Cài đặt</b> (có thể sửa trong file Excel sau khi tải).
+        </div>
+      </div>
+
+      <button onclick="exportS1aExcel()" class="w-full bg-emerald-600 text-white py-3 rounded-xl font-bold text-sm active:scale-95 transition">
+        📥 Tải xuống file Excel (.xlsx)
+      </button>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs px-4 py-2 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity z-50"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
